@@ -1,0 +1,529 @@
+// "assembly" = Full 3D | "exploded" = Exploded | "print_plate" = All STLs | "single_part" = 1 Part STL | "cal_test" = Tolerance Test
+VIEW_MODE = "assembly"; // [assembly, exploded, print_plate, single_part, cal_test]
+
+PART_SELECT = "plate_motor"; // [plate_motor, plate_output, gear_in_15t, gear_in_25t, gear_out_30t_free, gear_out_20t_free, pulley_motor_16t, pulley_input_40t, dog_clutch, shift_fork, hex_sleeve_half, standoff_pillar, cal_coupon]
+
+// Gear Selector: -1 = 1st Gear (5.0:1 High Torque) | 0 = Neutral | 1 = 2nd Gear (2.0:1 High Speed)
+GEAR_SELECT = -1; // [-1:1:1]
+SHOW_PLATES = true;
+
+/* [FDM Printer Calibration & Tolerances (Tune via 'cal_test' mode)] */
+$fn = 72;
+NOZZLE_DIA      = 0.40; // Standard 0.4mm nozzle
+BACKLASH        = 0.22; // Tooth profile thinning for smooth FDM meshing (mm)
+BEARING_OD_TOL  = 0.15; // Adds to 22.0mm so 608ZZ presses in firmly without cracking plate
+SHAFT_PRESS_TOL = 0.08; // Tight press fit onto 8.0mm smooth steel shaft
+FREE_SPIN_TOL   = 0.35; // Radial clearance for free-spinning gears & sliding dog clutch
+CHAMFER_SIZE    = 0.45; // Built-in bottom/top chamfer to eliminate elephant's foot binding
+
+/* [Gear & Belt Kinematics] */
+MOD             = 1.25; // 1.25mm module = ~2.6mm thick teeth (6+ extrusion lines wide)
+PRESSURE_ANGLE  = 20;
+GEAR_THICK      = 7.5;  // Robust face width for FDM torque
+
+// Stage 1: GT2 Belt Drive (200mm Closed-Loop Belt, 6mm Wide)
+BELT_PITCH      = 2.0;
+Z_PULLEY_M      = 16;   // Motor Driver Pulley
+Z_PULLEY_IN     = 40;   // Input Driven Pulley (2.5:1 reduction)
+BELT_GROOVE_W   = 6.8;  // 6.0mm belt + 0.8mm clearance
+MOTOR_BELT_CD   = 67.3; // Center distance for 200mm closed-loop GT2 belt
+
+// Stage 2: Constant-Mesh Gears (Center Distance = 28.125 mm)
+Z_IN_1          = 15;   // Input 1st Gear (Fixed)
+Z_OUT_1         = 30;   // Output 1st Gear (Free) -> 2.0:1 (Total 5.0:1)
+Z_IN_2          = 25;   // Input 2nd Gear (Fixed)
+Z_OUT_2         = 20;   // Output 2nd Gear (Free) -> 0.8:1 (Total 2.0:1)
+SHAFT_CD        = MOD * (Z_IN_1 + Z_OUT_1) / 2; // 28.125 mm
+
+/* [Standard Hardware Dimensions] */
+BRG_ID          = 8.0;
+BRG_OD          = 22.0;
+BRG_W           = 7.0;
+PLATE_THICK     = 7.0;  // Full 7mm depth seats 608ZZ bearings flush
+INNER_SPAN      = 38.0; // Inner distance between left & right plates
+HEX_AF          = 8.2;  // Hex shaft across-flats
+
+// Axial Positions
+Z_GEAR1         = -11.5;
+Z_CLUTCH        = 0.0;
+Z_GEAR2         = 11.5;
+
+// ============================================================================
+// MAIN RENDER DISPATCHER
+// ============================================================================
+if (VIEW_MODE == "assembly") {
+    render_assembly(explode = 0);
+} else if (VIEW_MODE == "exploded") {
+    render_assembly(explode = 20);
+} else if (VIEW_MODE == "print_plate") {
+    render_print_plate();
+} else if (VIEW_MODE == "single_part") {
+    render_single_part(PART_SELECT);
+} else if (VIEW_MODE == "cal_test") {
+    render_calibration_coupon();
+}
+
+// ============================================================================
+// 0. INDIVIDUAL PART EXPORT (ORIENTED FLAT ON BED AT Z = 0)
+// ============================================================================
+module render_single_part(part_name) {
+    pulley_h = BELT_GROOVE_W + 4.4;
+    clutch_h = 9.0;
+    fork_h   = 4.2;
+    sleeve_l = INNER_SPAN + 26;
+
+    if (part_name == "plate_motor") {
+        // Nut traps face UP (+Z) for easy drop-in insertion
+        translate([0, 0, PLATE_THICK/2]) rotate([180, 0, 0]) side_plate(true);
+    } else if (part_name == "plate_output") {
+        translate([0, 0, PLATE_THICK/2]) side_plate(false);
+    } else if (part_name == "gear_in_15t") {
+        translate([0, 0, GEAR_THICK/2])
+            spur_gear_fdm(MOD, Z_IN_1, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, "fixed");
+    } else if (part_name == "gear_in_25t") {
+        translate([0, 0, GEAR_THICK/2])
+            spur_gear_fdm(MOD, Z_IN_2, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, "fixed");
+    } else if (part_name == "gear_out_30t_free") {
+        // Dog pockets face UP (+Z)
+        translate([0, 0, GEAR_THICK/2])
+            spur_gear_fdm(MOD, Z_OUT_1, GEAR_THICK, HEX_AF + 1.6, "free", 1);
+    } else if (part_name == "gear_out_20t_free") {
+        // Dog pockets face UP (+Z)
+        translate([0, 0, GEAR_THICK/2])
+            spur_gear_fdm(MOD, Z_OUT_2, GEAR_THICK, HEX_AF + 1.6, "free", 1);
+    } else if (part_name == "pulley_motor_16t") {
+        // Hub collar & nut pocket face UP (+Z)
+        translate([0, 0, pulley_h/2])
+            gt2_pulley_fdm(Z_PULLEY_M, 3.17 + 0.12, true);
+    } else if (part_name == "pulley_input_40t") {
+        translate([0, 0, pulley_h/2])
+            gt2_pulley_fdm(Z_PULLEY_IN, BRG_ID - SHAFT_PRESS_TOL, false);
+    } else if (part_name == "dog_clutch") {
+        translate([0, 0, clutch_h/2]) sliding_dog_clutch_fdm();
+    } else if (part_name == "shift_fork") {
+        translate([0, 0, fork_h/2]) shift_fork_fdm();
+    } else if (part_name == "hex_sleeve_half") {
+        // Flat cut face rests on bed at Z = 0
+        translate([0, 0, 0]) rotate([0, 90, 0]) hex_sleeve_half(sleeve_l);
+    } else if (part_name == "standoff_pillar") {
+        translate([0, 0, INNER_SPAN/2]) standoff_pillar(INNER_SPAN);
+    } else if (part_name == "cal_coupon") {
+        translate([0, 0, 3.0]) render_calibration_coupon();
+    }
+}
+
+// ============================================================================
+// 1. FULL 3D & EXPLODED ASSEMBLY
+// ============================================================================
+module render_assembly(explode = 0) {
+    ang_motor = $t * 360 * 5;
+    ang_in    = -ang_motor * (Z_PULLEY_M / Z_PULLEY_IN);
+    ang_out1  = -ang_in * (Z_IN_1 / Z_OUT_1);
+    ang_out2  = -ang_in * (Z_IN_2 / Z_OUT_2);
+    ang_shaft = (GEAR_SELECT == -1) ? ang_out1 : ((GEAR_SELECT == 1) ? ang_out2 : 0);
+
+    // --- SIDE PLATES ---
+    if (SHOW_PLATES) {
+        translate([0, 0, -INNER_SPAN/2 - PLATE_THICK/2 - explode*1.6])
+            color("SteelBlue", 0.55) side_plate(is_motor_side = true);
+        translate([0, 0, INNER_SPAN/2 + PLATE_THICK/2 + explode*1.6])
+            color("SteelBlue", 0.55) side_plate(is_motor_side = false);
+    }
+
+    // --- 4x STANDOFF PILLARS ---
+    for (pos = [[-19, -23], [-19, SHAFT_CD + 23], [19, -23], [19, SHAFT_CD + 23]]) {
+        translate([pos[0], pos[1], 0])
+            color("DarkSlateGray") standoff_pillar(INNER_SPAN);
+    }
+
+    // --- 4x 608ZZ BALL BEARINGS ---
+    for (y_pos = [0, SHAFT_CD]) {
+        for (z_dir = [-1, 1]) {
+            translate([0, y_pos, z_dir * (INNER_SPAN/2 + BRG_W/2 - 0.5 + explode*1.2)])
+                color("Silver") bearing_608zz();
+        }
+    }
+
+    // --- INPUT SHAFT (Y = 0, 8mm Steel Rod) ---
+    color("LightGray") cylinder(d = BRG_ID, h = INNER_SPAN + 34, center = true);
+
+    // 40T Driven GT2 Pulley
+    translate([0, 0, -INNER_SPAN/2 - PLATE_THICK - 8 - explode*2.2])
+        rotate([0, 0, ang_in])
+            color("Orange") gt2_pulley_fdm(Z_PULLEY_IN, BRG_ID - SHAFT_PRESS_TOL, is_motor=false);
+
+    // Fixed Input Gears (15T & 25T)
+    translate([0, 0, Z_GEAR1 - explode*0.4])
+        rotate([0, 0, ang_in])
+            color("Gold") spur_gear_fdm(MOD, Z_IN_1, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, mode="fixed");
+
+    translate([0, 0, Z_GEAR2 + explode*0.4])
+        rotate([0, 0, ang_in])
+            color("Gold") spur_gear_fdm(MOD, Z_IN_2, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, mode="fixed");
+
+    // --- OUTPUT SHAFT (Y = SHAFT_CD, 5mm Steel Core + 2-Piece Horizontal Hex Sleeve) ---
+    translate([0, SHAFT_CD, 0]) {
+        color("LightGray") cylinder(d = 5.0, h = INNER_SPAN + 36, center = true);
+        rotate([0, 0, ang_shaft]) {
+            color("DimGray") hex_sleeve_half(INNER_SPAN + 26);
+            rotate([0, 0, 180]) color("SlateGray") hex_sleeve_half(INNER_SPAN + 26);
+        }
+    }
+
+    // Free-Spinning Output Gears (30T & 20T) with Dog Pockets
+    translate([0, SHAFT_CD, Z_GEAR1 - explode*0.4])
+        rotate([0, 0, ang_out1 + 180/Z_OUT_1])
+            color("Coral") spur_gear_fdm(MOD, Z_OUT_1, GEAR_THICK, HEX_AF + 1.6, mode="free", dog_side=1);
+
+    translate([0, SHAFT_CD, Z_GEAR2 + explode*0.4])
+        rotate([0, 0, ang_out2 + 180/Z_OUT_2])
+            color("Coral") spur_gear_fdm(MOD, Z_OUT_2, GEAR_THICK, HEX_AF + 1.6, mode="free", dog_side=-1);
+
+    // Sliding Dog Clutch
+    clutch_z = Z_CLUTCH + GEAR_SELECT * 4.5;
+    translate([0, SHAFT_CD, clutch_z])
+        rotate([0, 0, ang_shaft])
+            color("LimeGreen") sliding_dog_clutch_fdm();
+
+    // Shift Fork
+    translate([0, SHAFT_CD, clutch_z])
+        color("Crimson") shift_fork_fdm();
+
+    // --- RS-555 MOTOR & 16T DRIVER PULLEY ---
+    translate([-MOTOR_BELT_CD, 0, -INNER_SPAN/2 - PLATE_THICK - 8 - explode*2.2]) {
+        translate([0, 0, 34]) color("DimGray") rs555_motor_ghost();
+        rotate([0, 0, ang_motor])
+            color("Orange") gt2_pulley_fdm(Z_PULLEY_M, 3.17 + 0.12, is_motor=true);
+    }
+
+    // --- GT2 BELT ---
+    if (explode == 0) {
+        translate([0, 0, -INNER_SPAN/2 - PLATE_THICK - 8])
+            color("Black", 0.85) gt2_belt_visual();
+    }
+}
+
+// ============================================================================
+// 2. ZERO-SUPPORT FDM PRINT PLATE (EXPORT AS STL & SPLIT TO OBJECTS)
+// ============================================================================
+module render_print_plate() {
+    pulley_h = BELT_GROOVE_W + 4.4;
+
+    // Row 1: Side Plates
+    translate([-48, 0, PLATE_THICK/2]) rotate([180, 0, 0]) side_plate(true);
+    translate([48, 0, PLATE_THICK/2])  side_plate(false);
+
+    // Row 2: 4x Chamfered Spur Gears
+    translate([-65, 68, GEAR_THICK/2]) spur_gear_fdm(MOD, Z_IN_1, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, "fixed");
+    translate([-28, 68, GEAR_THICK/2]) spur_gear_fdm(MOD, Z_IN_2, GEAR_THICK, BRG_ID - SHAFT_PRESS_TOL, "fixed");
+    translate([18, 68, GEAR_THICK/2])  spur_gear_fdm(MOD, Z_OUT_1, GEAR_THICK, HEX_AF + 1.6, "free", 1);
+    translate([65, 68, GEAR_THICK/2])  spur_gear_fdm(MOD, Z_OUT_2, GEAR_THICK, HEX_AF + 1.6, "free", 1);
+
+    // Row 3: Pulleys, Dog Clutch & Flat Shift Fork
+    translate([-65, 118, pulley_h/2]) gt2_pulley_fdm(Z_PULLEY_M, 3.17 + 0.12, true);
+    translate([-28, 118, pulley_h/2]) gt2_pulley_fdm(Z_PULLEY_IN, BRG_ID - SHAFT_PRESS_TOL, false);
+    translate([12, 118, 4.5])         sliding_dog_clutch_fdm();
+    translate([55, 118, 2.1])         shift_fork_fdm();
+
+    // Row 4: Horizontally Printed Hex Shaft Halves & Standoffs
+    translate([-45, 155, 0]) rotate([0, 90, 0]) hex_sleeve_half(INNER_SPAN + 26);
+    translate([-45, 172, 0]) rotate([0, 90, 0]) hex_sleeve_half(INNER_SPAN + 26);
+
+    for (i = [0:3]) {
+        translate([35 + i*14, 163, INNER_SPAN/2]) standoff_pillar(INNER_SPAN);
+    }
+}
+
+// ============================================================================
+// 3. 10-MINUTE TOLERANCE CALIBRATION COUPON
+// ============================================================================
+module render_calibration_coupon() {
+    difference() {
+        cube([68, 32, 6.0], center = true);
+        translate([-18, 0, 0.8]) cylinder(d = BRG_OD + BEARING_OD_TOL, h = 6.0, center = true);
+        translate([-18, 0, 0])   cylinder(d = 12, h = 8.0, center = true);
+        translate([4, 7, 0])     cylinder(d = BRG_ID - SHAFT_PRESS_TOL, h = 8.0, center = true);
+        translate([4, -7, 0])    cylinder(d = BRG_ID + FREE_SPIN_TOL, h = 8.0, center = true);
+        translate([22, 0, 0])    cylinder(d = (HEX_AF + FREE_SPIN_TOL)/cos(30), h = 8.0, center = true, $fn = 6);
+    }
+}
+
+// ============================================================================
+// 4. FDM-HARDENED PART MODULES
+// ============================================================================
+module side_plate(is_motor_side = true) {
+    difference() {
+        union() {
+            hull() {
+                for (x = [-21, 21])
+                    for (y = [-25, SHAFT_CD + 25])
+                        translate([x, y, 0]) cylinder(d = 10, h = PLATE_THICK, center = true);
+            }
+            if (is_motor_side) {
+                hull() {
+                    translate([-15, 0, 0]) cylinder(d = 40, h = PLATE_THICK, center = true);
+                    translate([-MOTOR_BELT_CD - 5, 0, 0]) cylinder(d = 44, h = PLATE_THICK, center = true);
+                }
+            }
+        }
+
+        for (y_pos = [0, SHAFT_CD]) {
+            translate([0, y_pos, (is_motor_side ? -1 : 1) * 0.8])
+                cylinder(d = BRG_OD + BEARING_OD_TOL, h = PLATE_THICK, center = true);
+            translate([0, y_pos, 0])
+                cylinder(d = BRG_ID + 3.5, h = PLATE_THICK + 2, center = true);
+        }
+
+        for (pos = [[-19, -23], [-19, SHAFT_CD + 23], [19, -23], [19, SHAFT_CD + 23]]) {
+            translate([pos[0], pos[1], 0]) {
+                cylinder(d = 3.4, h = PLATE_THICK + 2, center = true);
+                translate([0, 0, (is_motor_side ? -1 : 1) * (PLATE_THICK/2 - 1.3)])
+                    cylinder(d = 6.5, h = 2.8, center = true, $fn = 6);
+            }
+        }
+
+        if (!is_motor_side) {
+            hull() {
+                translate([17, SHAFT_CD - 1, 0]) cylinder(d = 4.2, h = PLATE_THICK + 2, center = true);
+                translate([17, SHAFT_CD + 1, 0]) cylinder(d = 4.2, h = PLATE_THICK + 2, center = true);
+            }
+            translate([21, SHAFT_CD - 13, 0])
+                cylinder(d = 3.4, h = PLATE_THICK + 2, center = true);
+        }
+
+        if (is_motor_side) {
+            hull() {
+                translate([-MOTOR_BELT_CD - 4.5, 0, 0]) cylinder(d = 14.2, h = PLATE_THICK + 2, center = true);
+                translate([-MOTOR_BELT_CD + 4.5, 0, 0]) cylinder(d = 14.2, h = PLATE_THICK + 2, center = true);
+            }
+            for (y_m = [-12.5, 12.5]) {
+                hull() {
+                    translate([-MOTOR_BELT_CD - 4.5, y_m, 0]) cylinder(d = 3.5, h = PLATE_THICK + 2, center = true);
+                    translate([-MOTOR_BELT_CD + 4.5, y_m, 0]) cylinder(d = 3.5, h = PLATE_THICK + 2, center = true);
+                }
+            }
+        }
+    }
+}
+
+module standoff_pillar(length) {
+    difference() {
+        union() {
+            cylinder(d = 8.5, h = length - 2*CHAMFER_SIZE, center = true);
+            translate([0, 0, length/2 - CHAMFER_SIZE/2])
+                cylinder(d1 = 8.5, d2 = 8.5 - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+            translate([0, 0, -length/2 + CHAMFER_SIZE/2])
+                cylinder(d2 = 8.5, d1 = 8.5 - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+        }
+        cylinder(d = 3.3, h = length + 2, center = true);
+    }
+}
+
+module hex_sleeve_half(length) {
+    intersection() {
+        difference() {
+            union() {
+                cylinder(d = BRG_ID - SHAFT_PRESS_TOL, h = length, center = true);
+                cylinder(d = HEX_AF / cos(30), h = INNER_SPAN - 3.0, center = true, $fn = 6);
+            }
+            cylinder(d = 5.0 + 0.15, h = length + 2, center = true);
+        }
+        translate([0, 10, 0]) cube([20, 20, length + 2], center = true);
+    }
+}
+
+module sliding_dog_clutch_fdm() {
+    clutch_h = 9.0;
+    clutch_od = 19.5;
+    difference() {
+        union() {
+            cylinder(d = clutch_od, h = clutch_h - 2*CHAMFER_SIZE, center = true);
+            translate([0, 0, clutch_h/2 - CHAMFER_SIZE/2])
+                cylinder(d1 = clutch_od, d2 = clutch_od - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+            translate([0, 0, -clutch_h/2 + CHAMFER_SIZE/2])
+                cylinder(d2 = clutch_od, d1 = clutch_od - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+
+            for (z_side = [-1, 1]) {
+                for (a = [0, 120, 240]) {
+                    rotate([0, 0, a])
+                        translate([6.8, 0, z_side * (clutch_h/2 + 1.3)])
+                            cylinder(d1 = (z_side==1 ? 3.8 : 3.0), d2 = (z_side==1 ? 3.0 : 3.8), h = 2.6, center = true);
+                }
+            }
+        }
+        cylinder(d = (HEX_AF + FREE_SPIN_TOL) / cos(30), h = clutch_h + 10, center = true, $fn = 6);
+
+        difference() {
+            cylinder(d = clutch_od + 2, h = 4.6, center = true);
+            cylinder(d = clutch_od - 4.0, h = 4.8, center = true);
+        }
+    }
+}
+
+module shift_fork_fdm() {
+    fork_h = 4.2;
+    difference() {
+        union() {
+            cylinder(d = 22.5, h = fork_h, center = true);
+            hull() {
+                translate([8, 0, 0]) cylinder(d = 7, h = fork_h, center = true);
+                translate([21, -13, 0]) cylinder(d = 7, h = fork_h, center = true);
+            }
+            translate([17, 0, 0]) cylinder(d = 7.5, h = fork_h, center = true);
+        }
+        cylinder(d = 15.8, h = fork_h + 2, center = true);
+        translate([-11, 0, 0]) cube([18, 16.4, fork_h + 2], center = true);
+        translate([21, -13, 0]) cylinder(d = 3.3, h = fork_h + 2, center = true);
+        translate([17, 0, 0]) cylinder(d = 3.1, h = fork_h + 2, center = true);
+    }
+}
+
+module gt2_pulley_fdm(teeth, bore_d, is_motor = false) {
+    pd = (teeth * BELT_PITCH) / PI;
+    od = pd - 0.508;
+    flange_d = od + 3.6;
+    flange_h = 2.2;
+    total_h = BELT_GROOVE_W + 2 * flange_h;
+
+    difference() {
+        union() {
+            translate([0, 0, -total_h/2 + CHAMFER_SIZE/2])
+                cylinder(d1 = flange_d - 2*CHAMFER_SIZE, d2 = flange_d, h = CHAMFER_SIZE, center = true);
+            translate([0, 0, -total_h/2 + CHAMFER_SIZE + (flange_h - CHAMFER_SIZE)/2])
+                cylinder(d = flange_d, h = flange_h - CHAMFER_SIZE, center = true);
+
+            translate([0, 0, total_h/2 - flange_h/2])
+                cylinder(d1 = od, d2 = flange_d, h = flange_h, center = true);
+
+            linear_extrude(height = BELT_GROOVE_W, center = true) {
+                difference() {
+                    circle(d = od);
+                    for (i = [0 : teeth - 1]) {
+                        rotate([0, 0, i * (360 / teeth)])
+                            translate([od/2, 0])
+                                circle(d = 1.25, $fn = 16);
+                    }
+                }
+            }
+
+            if (is_motor) {
+                translate([0, 0, total_h/2 + 3.2])
+                    cylinder(d = 14.5, h = 6.4, center = true);
+            }
+        }
+
+        cylinder(d = bore_d, h = total_h + 16, center = true);
+
+        if (is_motor) {
+            translate([0, 0, total_h/2 + 3.2])
+                rotate([0, 90, 0]) cylinder(d = 3.3, h = 16);
+            translate([4.2, 0, total_h/2 + 3.2])
+                cube([2.7, 5.7, 8.0], center = true);
+        }
+    }
+}
+
+module spur_gear_fdm(m, z, thick, bore_d, mode = "fixed", dog_side = 1) {
+    pd = m * z;
+    da = pd + 2 * m;
+
+    difference() {
+        intersection() {
+            linear_extrude(height = thick, center = true) {
+                involute_gear_2d(m, z, PRESSURE_ANGLE, BACKLASH);
+            }
+            union() {
+                cylinder(d = da + 2, h = thick - 2*CHAMFER_SIZE, center = true);
+                translate([0, 0, thick/2 - CHAMFER_SIZE/2])
+                    cylinder(d1 = da + 1, d2 = da - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+                translate([0, 0, -thick/2 + CHAMFER_SIZE/2])
+                    cylinder(d2 = da + 1, d1 = da - 2*CHAMFER_SIZE, h = CHAMFER_SIZE, center = true);
+            }
+        }
+
+        cylinder(d = bore_d, h = thick + 2, center = true);
+
+        if (mode == "free") {
+            for (a = [0 : 60 : 300]) {
+                rotate([0, 0, a])
+                    translate([6.8, 0, dog_side * (thick/2 - 1.6)])
+                        cylinder(d = 4.6, h = 3.6, center = true);
+            }
+        }
+    }
+}
+
+module involute_gear_2d(m, z, pa, backlash) {
+    pd = m * z;
+    db = pd * cos(pa);
+    da = pd + 2 * m;
+    df = max(pd - 2.5 * m, 2);
+
+    pitch_angle = 360 / z;
+    tooth_ang = (180 / z) - (backlash / pd) * (180 / PI);
+
+    alpha_p = acos(db / pd);
+    inv_p   = tan(alpha_p) * (180 / PI) - alpha_p;
+    half_base_ang = tooth_ang / 2 + inv_p;
+
+    union() {
+        circle(d = df);
+        for (i = [0 : z - 1]) {
+            rotate([0, 0, i * pitch_angle]) {
+                polygon(points = concat(
+                    [[0, 0]],
+                    [for (s = [0 : 6])
+                        let(
+                            r = db/2 + (da/2 - db/2) * (s / 6),
+                            a = acos(min(db / (2*r), 1)),
+                            inv = tan(a) * (180 / PI) - a,
+                            ang = half_base_ang - inv
+                        )
+                        [r * cos(ang), r * sin(ang)]
+                    ],
+                    [for (s = [6 : -1 : 0])
+                        let(
+                            r = db/2 + (da/2 - db/2) * (s / 6),
+                            a = acos(min(db / (2*r), 1)),
+                            inv = tan(a) * (180 / PI) - a,
+                            ang = -(half_base_ang - inv)
+                        )
+                        [r * cos(ang), r * sin(ang)]
+                    ]
+                ));
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 5. VISUALIZATION HELPERS
+// ============================================================================
+module bearing_608zz() {
+    difference() {
+        cylinder(d = BRG_OD, h = BRG_W, center = true);
+        cylinder(d = BRG_ID, h = BRG_W + 2, center = true);
+    }
+}
+
+module rs555_motor_ghost() {
+    union() {
+        cylinder(d = 35.8, h = 50, center = true);
+        translate([0, 0, -27]) cylinder(d = 13.0, h = 4, center = true);
+    }
+}
+
+module gt2_belt_visual() {
+    pd_m  = (Z_PULLEY_M * BELT_PITCH) / PI;
+    pd_in = (Z_PULLEY_IN * BELT_PITCH) / PI;
+    difference() {
+        hull() {
+            translate([-MOTOR_BELT_CD, 0, 0]) cylinder(d = pd_m + 1.5, h = 6, center = true);
+            translate([0, 0, 0])               cylinder(d = pd_in + 1.5, h = 6, center = true);
+        }
+        hull() {
+            translate([-MOTOR_BELT_CD, 0, 0]) cylinder(d = pd_m - 0.5, h = 8, center = true);
+            translate([0, 0, 0])               cylinder(d = pd_in - 0.5, h = 8, center = true);
+        }
+    }
+}
